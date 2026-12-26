@@ -54,7 +54,10 @@ function characters(file) {
 }
 
 test("the Chinese fonts have every character of the Chinese texts and dates", () => {
-  const needed = new Set([..."年月日上午下午", ...Object.values(texts("zh")).join(""), ...Object.values(texts("zhTw")).join("")]);
+  // VALORANT's own tiers are only written in the Riot Client, which has its own fonts.
+  const elsewhere = ["tier.Ascendant", "tier.Immortal", "tier.Radiant"];
+  const drawn = (code) => Object.entries(texts(code)).filter(([key]) => !elsewhere.includes(key)).map(([, text]) => text).join("");
+  const needed = new Set([..."年月日上午下午", ...drawn("zh"), ...drawn("zhTw")]);
   for (const file of ["lxgw-wenkai-medium.ttf", "noto-sans-sc-regular.otf", "noto-sans-sc-bold.otf"]) {
     const has = characters(file);
     // Run app/scripts/chinese-fonts.py after changing a text.

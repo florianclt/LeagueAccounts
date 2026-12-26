@@ -4,7 +4,7 @@
   LeagueAccounts-dev.exe instead: the same window with made-up accounts, to look at it.
 
 .DESCRIPTION
-  Needs the latest Blood (`blood` on PATH), Python 3 and Git. The work folder is made again each
+  Needs Blood in the version of install-blood.ps1 (`blood` on PATH), Python 3 and Git. The work folder is made again each
   time. app/package.lock follows the Blood that is installed.
 
 .EXAMPLE

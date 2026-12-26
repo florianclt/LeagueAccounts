@@ -1,0 +1,80 @@
+/// VALORANT ranks, against made-up answers of HenrikDev's API.
+namespace la
+
+fn mmr(tier: u64, rr: u64) -> str { "{\"status\":200,\"data\":{\"account\":{\"name\":\"P\",\"tag\":\"T\"},\"current\":{\"tier\":{\"id\":$tier,\"name\":\"x\"},\"rr\":$rr}}}" }
+
+fn valorant_core() -> Mutex<Core> {
+    let core = button_core()
+    core.with { mut c => for (id, name) in [("a", "Ann#EUW"), ("b", "Bo B#1"), ("c", "")] { c.accounts.list.push(Account { name: name.clone(), ..sample(id) }) } }
+    core
+}
+
+fn rank_of(core: Mutex<Core>, id: str) -> Option<ValorantRank> { core.with { mut c => if c.accounts.get(euw(id)) is .Some(a) { a.valorant } else { .None } } }
+
+/// Requests that carry the key where it belongs.
+layer Http.Keyed: Http {
+    fn send(request: Request) -> Response {
+        assert request.headers.len() == 1 && request.headers[0].0 == "Authorization" && request.headers[0].1 == "HDEV-test"
+        assert !request.url.contains("HDEV")
+        Response { status: 200, body: std.bytes.of_str(mmr(27, 400)) }
+    }
+}
+
+test "VALORANT ranks have their own names" {
+    provide { std.sys.SystemFs } { provide { Assets.Folder("la/assets") } {
+        let words = Words.read(.En, asset_text("lang/en.json"), "{}")
+        let names: Vec<str> = []
+        for tier in [0u64, 2, 3, 13, 20, 21, 26, 27] { names.push(ValorantRank { tier }.label(words)) }
+        assert names == ["Unranked", "Unranked", "Iron 1", "Gold 2", "Diamond 3", "Ascendant 1", "Immortal 3", "Radiant"]
+    } }
+    assert parse_valorant(mmr(18, 38)) == .Some(ValorantRank { tier: 18, rr: 38 })
+    assert parse_valorant("{\"status\":200,\"data\":{\"current\":null}}") == .None && parse_valorant("<html>") == .None
+    assert parse_valorant(mmr(99, 0)) == .None
+    assert valorant_region("euw") == "eu" && valorant_region("tr") == "eu" && valorant_region("las") == "latam" && valorant_region("oce") == "ap"
+    assert clean_key(" HDEV-1\r\nX: 2 ") == "HDEV-1X:2"
+}
+
+test "without a key nothing is asked, and with one it is only in the header" {
+    provide { std.sys.MemFs, Log.Null, Vault.Memory, Hub.Test } {
+        std.sys.Fs.make_dir_all("/data")?
+        let core = valorant_core()
+        defer { let _ = Mutex.into_inner(move core) }
+        provide { Http.Script([]) } { assert refresh_valorant(core, .None) }
+        set_valorant_key("HDEV-test")?
+        provide { Http.Keyed } { assert refresh_valorant(core, .Some([euw("b")])) }
+        assert rank_of(core, "a") == .None && rank_of(core, "b") == .Some(ValorantRank { tier: 27, rr: 400 })
+        set_valorant_key("")?
+        assert valorant_key().is_empty()
+        forget_valorant(core)
+        assert rank_of(core, "b") == .None
+    }
+}
+
+test "an unknown player keeps the rank, and a refused key ends it" {
+    provide { std.sys.MemFs, Log.Null, Vault.Memory, Hub.Test } {
+        let core = valorant_core()
+        defer { let _ = Mutex.into_inner(move core) }
+        set_valorant_key("HDEV-test")?
+        core.with { mut c => c.accounts.list[0].valorant = .Some(ValorantRank { tier: 5 }) }
+        provide { Http.Script([
+            Canned { request: "GET https://api.henrikdev.xyz/valorant/v3/mmr/eu/pc/Ann/EUW", status: 404 }
+            Canned { request: "/eu/pc/Bo%20B/1", body: mmr(12, 7) }
+        ]) } { assert refresh_valorant(core, .None) && Script.seen().len() == 2 }
+        assert rank_of(core, "a") == .Some(ValorantRank { tier: 5 }) && rank_of(core, "b") == .Some(ValorantRank { tier: 12, rr: 7 })
+        provide { Http.Script([Canned { request: "GET ", status: 401 }]) } { assert !refresh_valorant(core, .None) }
+        provide { Http.Script([Canned { request: "GET ", status: 429 }]) } { assert refresh_valorant(core, .None) }
+    }
+}
+
+test "opened for VALORANT, the list has its ranks and order, without League's crests" {
+    provide { std.sys.SystemFs } { provide { Assets.Folder("la/assets") } {
+        let words = Words.read(.En, asset_text("lang/en.json"), "{}")
+        let accounts = [quick_account("none", "No#1", ""), Account { valorant: .Some(ValorantRank { tier: 13 }), ..quick_account("gold", "Gold#1", "") }, Account { valorant: .Some(ValorantRank { tier: 13, rr: 60 }), ..quick_account("best", "Best#1", "") }]
+        let page = json_read(quick_answer(accounts, "secret", words, .Valorant))
+        let seen = ""
+        for a in json_items(page, ["accounts"]) { seen.push("${json_text(a, ["name"])}=${json_text(a, ["rank"])}/${json_text(a, ["tier"])};") }
+        assert seen == "Best#1=Gold 2/;Gold#1=Gold 2/;No#1=/;"
+        assert quick_answer(accounts, "secret", words, .Valorant).contains("\"crests\":{}")
+        assert quick_answer(accounts, "secret", words, .League).contains("Gold II")
+    } }
+}

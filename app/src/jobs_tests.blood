@@ -2,7 +2,7 @@
 namespace la
 
 test "adding an account doesn't end the refresh of all of them" {
-    provide { std.sys.MemFs, Log.Null, Hub.Test, std.sys.Clock.Test, Http.Script([]), Renewals.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, Log.Null, Vault.Memory, Hub.Test, std.sys.Clock.Test, Http.Script([]), Renewals.Live, std.tasks.PoolTasks } {
         let core = button_core()
         defer { let _ = Mutex.into_inner(move core) }
         core.with { mut c => c.refreshing = true }

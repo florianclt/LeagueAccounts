@@ -37,9 +37,9 @@ fn carry_out(core: Mutex<Core>, move job: Job) needs { Hub, Loader, Pc, Assets, 
         .CopyPassword { key } => copy_password(core, key)
         .ReadSettings { open } => {
             let settings = core.with { mut c => c.settings.clone() }
-            Hub.tell(.Settings { settings, startup: la.win.starts_with_windows(), riot_found: riot_client_path().is_some(), open })
+            Hub.tell(.Settings { settings, startup: la.win.starts_with_windows(), riot_found: riot_client_path().is_some(), open, valorant_key: if open { valorant_key() } else { "" } })
         }
-        .SaveSettings { settings, startup, lang } => save_settings(core, settings, startup, lang)
+        .SaveSettings { settings, startup, lang, valorant_key } => save_settings(core, settings, startup, lang, valorant_key)
         .SaveLanguage { lang } => {
             let saved = change_settings(core) { mut s => s.ui_language = lang.code() }
             let settings = core.with { mut c => c.settings.clone() }
@@ -179,14 +179,15 @@ fn wipe_password(core: Mutex<Core>, now: u64) needs { Hub, la.win.User, la.win.M
     if due is .Some(password) && la.win.clipboard_text() == .Some(password.clone()) { la.win.clear_clipboard() }
 }
 
-fn save_settings(core: Mutex<Core>, settings: Settings, startup: bool, lang: Lang) needs { Hub, Loader, Pc, Http, Assets, la.win.User, la.win.Mem, Log, std.sys.Fs } {
+fn save_settings(core: Mutex<Core>, settings: Settings, startup: bool, lang: Lang, valorant_key: Option<str>) needs { Hub, Loader, Pc, Http, Vault, Assets, la.win.User, la.win.Mem, Log, std.sys.Fs } {
     let program = core.with { mut c => c.program.clone() }
     let (before, button_before) = (la.win.starts_with_windows(), button_wanted(core))
     if before != startup {
         let done = try { la.win.start_with_windows(program, startup)?; true } catch { la.win.WinError { .. } => false }
         if !done { Hub.tell(.FormFailed { title: "toast.settingsFailed", code: "autostart_failed" }); return }
     }
-    let saved = change_settings(core) { mut s =>
+    let key_saved = if valorant_key is .Some(key) { try { set_valorant_key(key)?; true } catch { Fault { .. } => false } } else { true }
+    let saved = key_saved && change_settings(core) { mut s =>
         // Only what the dialog shows: a refresh or an update may have changed the rest meanwhile.
         s.auto_refresh = settings.auto_refresh
         s.interval_minutes = settings.interval_minutes
@@ -209,6 +210,10 @@ fn save_settings(core: Mutex<Core>, settings: Settings, startup: bool, lang: Lan
     let now = core.with { mut c => c.settings.clone() }
     Hub.tell(.SettingsSaved { settings: now, startup, lang })
     follow_settings(core, button_before)
+    if valorant_key is .Some(key) {
+        if key.is_empty() { forget_valorant(core) }
+        else if !refresh_valorant(core, .None) { Hub.tell(.Failed { title: "toast.valorantKey", code: "" }) }
+    }
 }
 
 fn import_from(core: Mutex<Core>, path: str) needs { Hub, Vault, Log, std.sys.Fs } {
@@ -237,8 +242,8 @@ fn export_to(core: Mutex<Core>, path: str) needs { Hub, Vault, Log, std.sys.Fs }
 
 /// Reads ranks, a few at a time, and shows each as it comes. Without `keys`, every account's:
 /// only one such refresh runs at once.
-pub fn refresh(core: Mutex<Core>, keys: Option<Vec<AccountKey>>, mode: RefreshMode) needs { Hub, Http, Renewals, Log, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
-    let full = keys.is_none()
+pub fn refresh(core: Mutex<Core>, keys: Option<Vec<AccountKey>>, mode: RefreshMode) needs { Hub, Http, Renewals, Vault, Log, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let (full, some) = (keys.is_none(), keys.clone())
     let jobs: Vec<RankJob> = core.with { mut c =>
         let jobs: Vec<RankJob> = []
         if full { if c.refreshing { return jobs }; c.refreshing = true }
@@ -272,6 +277,8 @@ pub fn refresh(core: Mutex<Core>, keys: Option<Vec<AccountKey>>, mode: RefreshMo
     let settings = core.with { mut c => c.settings.clone() }
     Hub.tell(.Refreshed { error, full })
     if full { Hub.tell(.Schedule { settings }) }
+    // After the news: with many accounts it takes a while. A refused key was said when it was saved.
+    let _ = refresh_valorant(core, some)
 }
 
 fn fetch_queue(core: Mutex<Core>, jobs: [RankJob], next: Atomic<u64>, mode: RefreshMode) needs { Hub, Http, Renewals, Log, std.sys.Clock } {

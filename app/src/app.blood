@@ -113,7 +113,7 @@ pub fn Desk.do_work(mut d: Desk, mut s: la.view.State, move work: la.view.Work) 
         } })
         .Delete { key } => la.Hub.ask(.Delete { key })
         .LoadSettings => la.Hub.ask(.ReadSettings { open: true })
-        .SaveSettings => la.Hub.ask(.SaveSettings { settings: s.draft.settings.clone(), startup: s.draft.startup, lang: s.draft.language })
+        .SaveSettings => la.Hub.ask(.SaveSettings { settings: s.draft.settings.clone(), startup: s.draft.startup, lang: s.draft.language, valorant_key: if s.draft.valorant_key != s.draft.saved_key { .Some(s.draft.valorant_key.clone()) } else { .None } })
         .SaveLanguage { lang } => la.Hub.ask(.SaveLanguage { lang })
         .Import => {
             let picked = (try ui.desktop.open_files(ui.desktop.OpenFileOptions { title: .Some(s.say("import.dialog")), allowed_extensions: ["json"] })).ok()
@@ -188,6 +188,12 @@ pub fn Desk.hear(mut d: Desk, mut s: la.view.State, news: la.News) needs { la.As
             s.toast(.Success, s.say("toast.updated"), "")
         }
         .Deleted { key } => {
+            if !s.still {
+                let shown = s.cards()
+                for i in 0..shown.len() {
+                    if shown[i].key() == key { s.departing.push((shown[i].to_file(), i, s.now + 200)); break }
+                }
+            }
             let kept: Vec<la.Account> = []
             for a in s.accounts { if a.key() != key { kept.push(a.clone()) } }
             s.accounts = kept
@@ -199,12 +205,12 @@ pub fn Desk.hear(mut d: Desk, mut s: la.view.State, news: la.News) needs { la.As
             if s.draft.busy { s.draft.busy = false; s.draft.error = text } else { s.form.busy = false; s.form.error = text }
         }
         .PasswordCopied => s.toast(.Success, s.say("toast.passCopied"), s.words.say_with("toast.passCopiedText", [la.slot("seconds", "${la.PASSWORD_LASTS_MS / 1000}")]))
-        .Settings { settings, startup, riot_found, open } => {
+        .Settings { settings, startup, riot_found, open, valorant_key } => {
             s.settings = settings.clone()
             s.startup = startup
             s.riot_found = riot_found
             if open && s.dialogs.is_empty() && s.login.is_none() {
-                s.draft = la.view.Draft { settings: settings.clone(), startup, language: s.words.lang, minutes: "${settings.interval_minutes}" }
+                s.draft = la.view.Draft { settings: settings.clone(), startup, language: s.words.lang, minutes: "${settings.interval_minutes}", valorant_key: valorant_key.clone(), saved_key: valorant_key.clone() }
                 s.dialogs.push(.Settings)
             }
         }
@@ -261,9 +267,16 @@ pub fn Desk.hear(mut d: Desk, mut s: la.view.State, news: la.News) needs { la.As
             s.login = .Some(next)
         }
         .LoginEnded { outcome, code, ban } => d.end_login(mut s, outcome, code, ban)
-        .QuickLoginFailed { key, code, ban } => if s.login.is_none() && s.account(key).is_some() {
-            s.login = .Some(la.view.Login { key: key.clone(), via_riot: true, steps: [], title: "" })
-            d.end_login(mut s, .None, code, ban)
+        .QuickLoginFailed { key, code, ban } => {
+            // One that ended may still be on screen, of another account.
+            let busy = for_panel(s) || (if s.login is .Some(l) { l.ending.is_none() } else { false })
+            if !busy && s.account(key).is_some() {
+                d.hide_at = 0
+                s.login = .Some(la.view.Login { key: key.clone(), via_riot: true, steps: [], title: "" })
+                d.end_login(mut s, .None, code, ban)
+                // Also when it only asks something.
+                if !d.shown { d.shown = true; d.raise = true }
+            }
         }
         .Failed { title, code } => {
             s.toast_error(title, code)

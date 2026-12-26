@@ -13,7 +13,8 @@ pub enum Job {
     Delete { key: AccountKey }
     CopyPassword { key: AccountKey }
     ReadSettings { open: bool }
-    SaveSettings { settings: Settings, startup: bool, lang: Lang }
+    /// `valorant_key`: only when it was changed.
+    SaveSettings { settings: Settings, startup: bool, lang: Lang, valorant_key: Option<str> }
     SaveLanguage { lang: Lang }
     Import { path: str }
     Export { path: str }
@@ -51,7 +52,7 @@ pub enum News {
     /// A form's work failed; `title` is the text when `code` says nothing useful.
     FormFailed { title: str, code: str }
     PasswordCopied
-    Settings { settings: Settings, startup: bool, riot_found: bool, open: bool }
+    Settings { settings: Settings, startup: bool, riot_found: bool, open: bool, valorant_key: str }
     SettingsSaved { settings: Settings, startup: bool, lang: Lang }
     LanguageSaved { settings: Settings, lang: Lang }
     Imported { added: u64, skipped: u64 }

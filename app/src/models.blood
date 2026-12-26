@@ -40,6 +40,9 @@ pub struct Account {
     /// Whether Riot reported a verified phone number, which Clash needs. `.None`: not checked yet.
     @std.Json(omit_empty: true)
     pub phone_verified: Option<bool> = .None
+    /// VALORANT rank of the same Riot account, for people with a HenrikDev key.
+    @std.Json(omit_empty: true)
+    pub valorant: Option<ValorantRank> = .None
     /// Rank decay the League client last reported for this account.
     @std.Json(omit_empty: true)
     pub decay: Option<Decay> = .None
@@ -116,6 +119,10 @@ pub struct TftRank {
 }
 
 pub fn TftRank.error() -> TftRank { TftRank { tier: "Error", last_set: "..." } }
+
+/// A VALORANT rank by Riot's number for it (see valorant.blood), and the points in it.
+@derive(Copy, Eq, std.Json)
+pub struct ValorantRank { pub tier: u64 = 0, pub rr: u64 = 0 }
 
 @derive(Copy, Eq, std.Json)
 @std.Json(rename_all: "snake_case")

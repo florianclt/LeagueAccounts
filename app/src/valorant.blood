@@ -1,0 +1,139 @@
+/// VALORANT ranks from HenrikDev's API, for people who entered their own key in Settings. Without
+/// one, nothing is sent.
+///
+/// The key goes only into the request's header. It is kept in Windows Credential Manager, never in
+/// a file or a log.
+namespace la
+
+/// Under this name the key is in the credential store. No account can have it: theirs start with
+/// their region.
+const VALORANT_KEY: str = "henrikdev"
+/// A basic key may ask 30 times a minute. More accounts than this are read a little slower.
+const VALORANT_AT_ONCE: u64 = 25
+const VALORANT_PAUSE_MS: u64 = 2_500
+
+/// Every rank's number is Riot's own: three a tier, and one for Radiant. Below the first, unranked.
+const VALORANT_TIERS: [str; 8] = ["Iron", "Bronze", "Silver", "Gold", "Platinum", "Diamond", "Ascendant", "Immortal"]
+const VALORANT_FIRST: u64 = 3
+const VALORANT_RADIANT: u64 = 27
+
+pub fn valorant_key() -> str needs { Vault, Log } { try { get_password(VALORANT_KEY)? ?? "" } catch { Fault { .. } => "" } }
+
+/// Keeps the key, or forgets it when empty.
+pub fn set_valorant_key(key: str) needs { Vault, Log } fails { Fault } {
+    if key.is_empty() { delete_password(VALORANT_KEY)? } else { set_password(VALORANT_KEY, key)? }
+}
+
+/// Only what can stand in a header.
+pub fn clean_key(text: str) -> str {
+    let out = ""
+    for c in text.chars() { if c > 0x20 && c < 0x7F { out.push_char(c) } }
+    out
+}
+
+/// Where VALORANT keeps the players of a League region.
+fn valorant_region(server: str) -> str {
+    match server {
+        "na" => "na"
+        "lan" | "las" => "latam"
+        "br" => "br"
+        "kr" => "kr"
+        "jp" | "oce" | "sea" | "tw" | "vn" => "ap"
+        _ => "eu"
+    }
+}
+
+fn valorant_url(account: Account) -> Option<str> {
+    let (name, tag) = split_riot_id(account.name)
+    if name.is_empty() || tag.is_empty() { return .None }
+    .Some("https://api.henrikdev.xyz/valorant/v3/mmr/${valorant_region(account.server)}/pc/${url_part(name)}/${url_part(tag)}")
+}
+
+fn parse_valorant(text: str) -> Option<ValorantRank> {
+    let now = json_get(json_read(text), ["data", "current"])
+    let tier = json_number(now, ["tier", "id"])?
+    if tier > VALORANT_RADIANT { return .None }
+    .Some(ValorantRank { tier, rr: json_number(now, ["rr"]) ?? 0 })
+}
+
+fn fetch_valorant(url: str, key: str) -> ValorantRank needs { Http } fails { Fault } {
+    let answer = Http.send(Request { url: url.clone(), headers: [("Authorization", key.clone())] })?
+    answer.check()?
+    let .Some(rank) = parse_valorant(answer.text()) else { fail Fault.of(.ResponseBody) }
+    rank
+}
+
+/// `Gold 2`, or `Radiant`.
+pub fn ValorantRank.label(r: ValorantRank, words: Words) -> str {
+    if r.tier < VALORANT_FIRST { return words.say("rank.unranked") }
+    if r.tier >= VALORANT_RADIANT { return words.tier("Radiant") }
+    let at = r.tier - VALORANT_FIRST
+    "${words.tier(VALORANT_TIERS[at / 3])} ${at % 3 + 1}"
+}
+
+/// Best VALORANT rank first. Accounts without one keep their order, at the end.
+fn sort_valorant(mut accounts: Vec<Account>) {
+    let sorted: Vec<Account> = []
+    while !accounts.is_empty() {
+        let best: u64 = 0
+        for i in 1..accounts.len() { if valorant_points(accounts[i]) > valorant_points(accounts[best]) { best = i } }
+        sorted.push(accounts[best].clone())
+        let _: Option<Account> = try accounts.remove(best)
+    }
+    accounts = sorted
+}
+
+/// A number that grows with the rank. Riot's points have no end from Immortal on, but stay below
+/// ten thousand.
+fn valorant_points(a: Account) -> u64 { if a.valorant is .Some(r) { 1 + r.tier * 10_000 + std.num.min(r.rr, 9_999) } else { 0 } }
+
+/// Reads the VALORANT rank of these accounts, or of all. False when the key was refused. An account
+/// that HenrikDev doesn't know, or can't tell about now, keeps the rank it had.
+pub fn refresh_valorant(core: Mutex<Core>, keys: Option<Vec<AccountKey>>) -> bool needs { Hub, Http, Vault, Log, std.sys.Fs } {
+    let key = valorant_key()
+    if key.is_empty() { return true }
+    let list: Vec<Account> = core.with { mut c =>
+        let out: Vec<Account> = []
+        for a in c.accounts.list { if keys.is_none() || (keys ?? []).contains(a.key()) { out.push(a.clone()) } }
+        out
+    }
+    let asked: u64 = 0
+    for a in list {
+        let .Some(url) = valorant_url(a) else { continue }
+        if Hub.stopping() || list.len() > VALORANT_AT_ONCE && asked > 0 && !Hub.rest(VALORANT_PAUSE_MS) { return true }
+        asked += 1
+        let found: Result<ValorantRank, Reason> = try { Result<ValorantRank, Reason>.Ok(fetch_valorant(url, key)?) } catch { Fault { reason } => .Err(reason) }
+        match found {
+            .Ok(rank) => keep_valorant(core, a, rank)
+            .Err(reason) => {
+                if reason == .HttpNotFound { continue }
+                Log.record(.ValorantFetchFailed, reason)
+                // The others would get the same answer.
+                if reason == .HttpUnauthorized || reason == .HttpForbidden { return false }
+                if reason == .HttpRateLimited || reason == .Connection { return true }
+            }
+        }
+    }
+    true
+}
+
+fn keep_valorant(core: Mutex<Core>, asked: Account, rank: ValorantRank) needs { Hub, Log, std.sys.Fs } {
+    let changed: Vec<Account> = core.with { mut c =>
+        let .Some(at) = c.accounts.find(asked.key()) else { return [] }
+        // Renamed meanwhile, it can be someone else's.
+        if c.accounts.list[at].name != asked.name || c.accounts.list[at].valorant == .Some(rank) { return [] }
+        c.accounts.list[at].valorant = .Some(rank)
+        keep(mut c.accounts, [asked.key()])
+    }
+    for a in changed { Hub.tell(.Changed { account: a.clone() }) }
+}
+
+/// Without a key, ranks would stay as they are for ever.
+fn forget_valorant(core: Mutex<Core>) needs { Hub, Log, std.sys.Fs } {
+    let changed: Vec<Account> = core.with { mut c =>
+        let keys: Vec<AccountKey> = []
+        for a in mut c.accounts.list { if a.valorant.is_some() { a.valorant = .None; keys.push(a.key()) } }
+        keep(mut c.accounts, keys)
+    }
+    for a in changed { Hub.tell(.Changed { account: a.clone() }) }
+}

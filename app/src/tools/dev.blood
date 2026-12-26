@@ -90,9 +90,9 @@ fn answer(demo: Mutex<Demo>, move job: la.Job) needs { la.Hub, std.sys.Clock } {
         .CopyPassword { .. } => la.Hub.tell(.PasswordCopied)
         .ReadSettings { open } => {
             let (settings, startup) = demo.with { mut d => (d.settings.clone(), d.startup) }
-            la.Hub.tell(.Settings { settings, startup, riot_found: true, open })
+            la.Hub.tell(.Settings { settings, startup, riot_found: true, open, valorant_key: "" })
         }
-        .SaveSettings { settings, startup, lang } => {
+        .SaveSettings { settings, startup, lang, .. } => {
             let next = la.Settings { ui_language: lang.code(), ..settings.clone() }
             demo.with { mut d => d.settings = next.clone(); d.startup = startup }
             la.Hub.tell(.SettingsSaved { settings: next, startup, lang })
