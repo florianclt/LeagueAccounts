@@ -131,8 +131,8 @@ test "a Riot Client that is signed in, out of sight, or not to be touched stays 
         (World { user: "Player", ..open_riot() }, quick_on())
         (World { out_of_sight: true, ..open_riot() }, quick_on())
         // Opened for a game that this app doesn't start.
-        (World { service_args: ["--launch-product=valorant"], ..open_riot() }, quick_on())
-        (World { context: "valorant", ..open_riot() }, quick_on())
+        (World { service_args: ["--launch-product=bacon"], ..open_riot() }, quick_on())
+        (World { context: "bacon", ..open_riot() }, quick_on())
         (World { protected: true, ..open_riot() }, quick_on())
         // Closing the service would end these.
         (World { game: true, ..open_riot() }, quick_on())
@@ -165,7 +165,7 @@ test "a window that is slow to show isn't taken for a closed one" {
 }
 
 test "a game asked for while the list shows gets Riot's own window back" {
-    let world = World { context_later: "valorant", ..open_riot() }
+    let world = World { context_later: "bacon", ..open_riot() }
     provide { std.sys.SystemFs } { provide { Assets.Folder("la/assets") } { provide { std.sys.MemFs, Log.Null, Vault.Memory, std.sys.Random.Live, std.sys.Clock.Test, Renewals.Live, std.tasks.PoolTasks, Computer(world) } { provide { Hub.Quick(30_000) } {
         let (w, _) = quick_run(quick_on())
         assert w.listed.len() == 2 && w.window && !w.own
@@ -178,6 +178,26 @@ test "TFT is started when Riot was asked for it" {
     provide { std.sys.SystemFs } { provide { Assets.Folder("la/assets") } { provide { std.sys.MemFs, Log.Null, Vault.Memory, std.sys.Random.Live, std.sys.Clock.Test, Renewals.Live, std.tasks.PoolTasks, Computer(world) } { provide { Hub.Quick(60_000) } {
         let (w, _) = quick_run(quick_on())
         assert w.products == ["teamfighttactics"]
+    } } } }
+}
+
+test "a Riot Client opened for VALORANT shows the accounts, and the one picked starts it" {
+    let world = World { picks: [0], service_args: ["--launch-product=valorant", "--launch-patchline=live"], ..open_riot() }
+    provide { std.sys.SystemFs } { provide { Assets.Folder("la/assets") } { provide { std.sys.MemFs, Log.Null, Vault.Memory, std.sys.Random.Live, std.sys.Clock.Test, Renewals.Live, std.tasks.PoolTasks, Computer(world) } { provide { Hub.Quick(60_000) } {
+        let (w, news) = quick_run(quick_on())
+        assert w.listed.len() == 2 && w.user == "Player"
+        assert w.products == ["valorant"] && w.other_game && !w.game && !quick_failed(news)
+        // Riot's service, and the game with it, is left alone from then on.
+        assert hidden_starts(w) == 1
+    } } } }
+}
+
+test "VALORANT asked for while the list shows is what someone signed in by hand gets" {
+    let world = World { context_later: "valorant", signs_in_after: 10, ..open_riot() }
+    provide { std.sys.SystemFs } { provide { Assets.Folder("la/assets") } { provide { std.sys.MemFs, Log.Null, Vault.Memory, std.sys.Random.Live, std.sys.Clock.Test, Renewals.Live, std.tasks.PoolTasks, Computer(world) } { provide { Hub.Quick(60_000) } {
+        let (w, _) = quick_run(quick_on())
+        assert w.user == "Someone"
+        assert w.started[w.started.len() - 1].ends_with("RiotClientServices.exe --launch-product=valorant --launch-patchline=live")
     } } } }
 }
 

@@ -161,6 +161,8 @@ fn sign_in_again(o: LoginOptions, failed: LoginError, started: u64) -> LoginOutc
     let (last, since) = (failed, started)
     for _ in 1..TRIES {
         if !last.passes() || last != .InvalidRequest && Attempt.clock() - since >= TRY_AGAIN_WITHIN_MS { break }
+        // Started, and only not confirmed: another try would close it.
+        if valorant_open(Pc.running()) { break }
         // Each failure is written down, also when a later try works.
         Log.record(.LoginWaiting, last.reason())
         pause(TRY_AGAIN_MS)?
@@ -181,7 +183,9 @@ fn sign_in_again(o: LoginOptions, failed: LoginError, started: u64) -> LoginOutc
 /// starts nothing any more. The new one comes at once, with what the old one was started with, as
 /// a chat proxy ends when none does.
 fn start_afresh() needs { Attempt, Pc, std.sys.Fs } {
-    if in_match() { return }
+    let programs = Pc.running()
+    // The service would take VALORANT with it.
+    if runs(programs, MATCH_PROGRAM) || valorant_open(programs) { return }
     let .Some(service) = riot_client_path() else { return }
     let w = RiotWindow { service }
     try { w.kept = w.service_args()? } catch { Stopped { .. } => return }
@@ -317,7 +321,7 @@ fn close_league() needs { Attempt, Pc } fails { Stopped } {
 }
 
 /// Tells what Riot says about the account, and stops before a suspended one starts a game: Riot
-/// would close it at once. When Riot doesn't answer, nothing is said and the sign-in goes on.
+/// would close it at once. That is about League and TFT. When Riot doesn't answer, nothing is said and the sign-in goes on.
 fn check_account(o: LoginOptions) needs { Attempt, Http, Pc, std.sys.Fs, std.sys.Clock } fails { Stopped } {
     let .Some(api) = riot_api() else { return }
     let .Some(info) = api.userinfo() else { return }
@@ -326,7 +330,7 @@ fn check_account(o: LoginOptions) needs { Attempt, Http, Pc, std.sys.Fs, std.sys
     let ban = league_ban(info, now_ms())
     let phone_verified = if name.is_empty() { Option<bool>.None } else { json_bool(info, ["phone_number_verified"]) }
     let allowed = Attempt.account(SignInInfo { ban, phone_verified })
-    if ban is .Some(b) && o.game.is_some() && !allowed { fail stop(.Banned { ban: b }) }
+    if ban is .Some(b) && o.game is .Some(game) && game.of_league() && !allowed { fail stop(.Banned { ban: b }) }
 }
 
 /// Waits until the session can be handed to a game. Shows Riot's window once if the player is
@@ -414,7 +418,7 @@ fn start_game(game: Game, o: LoginOptions) needs { Attempt, Pc, Http, Log, std.s
     // The region first: changing it can bring back the region's language.
     if riot_api() is .Some(api) && api.session() == .SignedIn {
         if api.username() is .Some(name) && !same_name(name, o.name) { fail stop(.AccountMismatch) }
-        follow_region(api)?
+        if game.of_league() { follow_region(api)? }
     }
     if o.locale is .Some(locale) { apply_locale(game, locale) }
     let result: Result<bool, LoginError> = try { Result<bool, LoginError>.Ok(launch(game, o)?) } catch { Stopped { why } => .Err(why) }
@@ -493,7 +497,7 @@ fn ask_launch(game: Game, o: LoginOptions) -> Launch needs { Attempt, Pc, Http, 
     let .Some(name) = api.username() else { return .Rejected }
     go_on()?
     if !same_name(name, o.name) { fail stop(.AccountMismatch) }
-    follow_region(api)?
+    if game.of_league() { follow_region(api)? }
     let answer: Result<Response, Reason> = try { Result<Response, Reason>.Ok(api.send(.Post, "/product-launcher/v1/products/${game.product()}/patchlines/live", "{}")?) } catch { Fault { reason } => .Err(reason) }
     match answer {
         .Ok(r) => if r.status >= 200 && r.status < 300 || r.status == 423 { .Accepted } else if r.status == 424 { .Updating } else { .Rejected }
@@ -521,7 +525,7 @@ fn launch(game: Game, o: LoginOptions) -> bool needs { Attempt, Pc, Http, Log, s
     let silent_since: Option<u64> = .None
     while turns < LAUNCH_TURNS {
         go_on()?
-        let now = game_status()
+        let now = status_of(game)
         go_on()?
         if now.riot_user is .Some(user) && !same_name(user, o.name) { fail stop(.AccountMismatch) }
         if now.open() && now.game_user is .Some(user) && !same_name(user, o.name) { fail stop(.AccountMismatch) }

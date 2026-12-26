@@ -89,7 +89,7 @@ fn game_asked(args: [str]) -> Result<Option<Game>, str> {
 }
 
 fn game_of(product: str) -> Result<Option<Game>, str> {
-    for game in [Game.League, Game.Tft] { if game.product() == product { return .Ok(.Some(game)) } }
+    for game in [Game.League, Game.Tft, Game.Valorant] { if game.product() == product { return .Ok(.Some(game)) } }
     .Err(product.clone())
 }
 
@@ -269,7 +269,9 @@ fn sign_in_picked(core: Mutex<Core>, system: Lang, mut w: RiotWindow, token: str
     Log.record(.LoginStarted, .RiotClient)
     let key = a.key()
     let game: Option<Game> = if asked.is_some() { asked } else if settings.launch_game { .Some(.League) } else { .None }
-    let o = LoginOptions { name: a.account_id.clone(), password: password_of(a), game, locale: a.locale.clone(), skip_profile: a.skip_profile_update }
+    // An account's language is one of League's. VALORANT would have to download another one first.
+    let locale = if game == .Some(.Valorant) { Option<str>.None } else { a.locale.clone() }
+    let o = LoginOptions { name: a.account_id.clone(), password: password_of(a), game, locale, skip_profile: a.skip_profile_update }
     let again = false
     let result: Result<LoginOutcome, LoginError> = provide { Attempt.Live(key.clone(), false, true) } {
         let started = Attempt.clock()
@@ -288,7 +290,7 @@ fn sign_in_picked(core: Mutex<Core>, system: Lang, mut w: RiotWindow, token: str
     }
     end_login(result)
     match result {
-        .Ok(_) => adopt_riot_id(core, key, game.is_some())
+        .Ok(_) => adopt_riot_id(core, key, if game is .Some(g) { g.of_league() } else { false })
         .Err(why) => if why != .Cancelled && !again { Hub.tell(.QuickLoginFailed { key, code: why.code(), ban: why.ban() }) }
     }
     again

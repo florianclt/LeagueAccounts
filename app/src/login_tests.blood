@@ -91,7 +91,8 @@ struct World {
     slow_from: u64 = 99_999
     /// The next game started never says who plays, so often.
     mute_times: u64 = 0
-    /// Until this second Riot's service answers nothing.
+    /// Between these seconds Riot's service answers nothing.
+    busy_from: u64 = 0
     busy_until: u64 = 0
     /// Another login takes the Riot Client's place from this moment on, for two seconds.
     login_from: u64 = 0
@@ -104,6 +105,8 @@ struct World {
     listed: Vec<str> = []
     /// The person signs in by hand, or closes the window, instead of picking.
     by_hand: bool = false
+    /// The same after the page was asked so often. 0: never.
+    signs_in_after: u64 = 0
     closes_window: bool = false
     /// What the form says after a login is sent.
     form: str = "success"
@@ -140,6 +143,7 @@ fn new_world(w: World) -> Shared<Mutex<World>> { Shared.new_mutex(w.clone()) }
 /// Lets what is due happen.
 fn World.settle(mut w: World) {
     if w.window_at is .Some(at) && w.now >= at { w.window_at = .None; w.window = w.service }
+    if w.game_at is .Some(at) && w.now >= at && w.products[w.products.len() - 1] == "valorant" { w.game_at = .None; w.other_game = true }
     if w.game_at is .Some(at) && w.now >= at {
         w.game_at = .None
         w.game = true
@@ -213,7 +217,7 @@ fn World.answer(mut w: World, method: str, url: str, body: str) -> (u64, str) {
     }
     if !w.service { w.strays += 1 }
     if !url.starts_with("https://127.0.0.1:5001") || !w.service { return (0, "") }
-    if w.watch_from.is_some() && w.second() < w.busy_until { return (0, "") }
+    if w.watch_from.is_some() && w.second() >= w.busy_from && w.second() < w.busy_until { return (0, "") }
     let path = url[22..].clone()
     if !w.cancel_on.is_empty() && path.contains(w.cancel_on) { w.cancelled = true }
     if path == SESSION_PATH {
@@ -288,7 +292,7 @@ fn World.page(mut w: World, text: str) {
         w.polls += 1
         if !w.context_later.is_empty() { w.context = w.context_later.clone() }
         if w.service_dies { w.service_dies = false; w.service = false }
-        if w.by_hand { w.user = "Someone" } else if w.closes_window { w.own = false }
+        if w.by_hand || w.signs_in_after > 0 && w.polls >= w.signs_in_after { w.user = "Someone" } else if w.closes_window { w.own = false }
         let row: Option<u64> = try w.picks.remove(0)
         value = if row is .Some(i) { quoted_json(w.listed[i]) } else { "\"\"" }
     }
@@ -700,6 +704,25 @@ test "TFT goes straight to a fresh Riot Client when the old one starts nothing a
     assert result == .Ok(.SignedIn) && w.steps.contains(.Retrying)
     assert !w.products.contains("league_of_legends")
     assert w.now < 1_000_000 + 90_000
+}
+
+test "VALORANT starts without League's region, language or suspensions" {
+    let banned = "{\"lol\":{\"cpid\":\"EUW1\",\"active\":true},\"ban\":{\"restrictions\":[{\"type\":\"PERMANENT_BAN\",\"scope\":\"lol\",\"dat\":{}}]}}"
+    let (result, w) = attempt(World { server: "EUNE", info: banned }, LoginOptions { game: .Some(.Valorant), ..as_player() })
+    assert result == .Ok(.SignedIn)
+    assert w.products == ["valorant"] && w.other_game && !w.game
+    assert w.regions.is_empty() && w.server == "EUNE"
+    // An update of its own is waited for.
+    let (late, l) = attempt(signed_in([PatchTime { from: 0, to: 30 }]), LoginOptions { game: .Some(.Valorant), ..as_player() })
+    assert late == .Ok(.AlreadySignedIn) && l.other_game && l.steps.contains(.Updating)
+    // Refused, it isn't replaced by League.
+    let (refused, r) = attempt(World { launch_status: 500, ..signed_in([]) }, LoginOptions { game: .Some(.Valorant), ..as_player() })
+    assert refused == .Err(.GameLaunchFailed) && !r.products.contains("league_of_legends")
+}
+
+test "a VALORANT that opened but isn't confirmed is never closed for another try" {
+    let (_, w) = attempt(World { busy_from: 2, busy_until: 9_999, ..signed_in([]) }, LoginOptions { game: .Some(.Valorant), ..as_player() })
+    assert w.other_game && w.ended.is_empty() && !w.steps.contains(.Retrying)
 }
 
 test "the previous window is typed into only with the right method" {

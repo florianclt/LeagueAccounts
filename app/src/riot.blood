@@ -3,9 +3,12 @@
 namespace la
 
 @derive(Copy, Eq)
-pub enum Game { League, Tft }
+pub enum Game { League, Tft, Valorant }
 
-pub fn Game.product(g: Game) -> str { match g { .League => "league_of_legends", .Tft => "teamfighttactics" } }
+pub fn Game.product(g: Game) -> str { match g { .League => "league_of_legends", .Tft => "teamfighttactics", .Valorant => "valorant" } }
+
+/// Whether the League client is part of it, with its regions, languages and suspensions.
+fn Game.of_league(g: Game) -> bool { g != .Valorant }
 
 /// The value under these names, or null.
 fn json_get(v: std.json.Value, path: [str]) -> std.json.Value {
@@ -291,6 +294,11 @@ const MATCH_PROGRAM: str = "league of legends.exe"
 
 fn runs(programs: [la.win.Running], name: str) -> bool { for p in programs { if p.name == name { return true } }; false }
 
+/// VALORANT's own: closing it can abandon a match too.
+const VALORANT_PROGRAMS: [str; 2] = ["valorant.exe", "valorant-win64-shipping.exe"]
+
+fn valorant_open(programs: [la.win.Running]) -> bool { for name in VALORANT_PROGRAMS { if runs(programs, name) { return true } }; false }
+
 fn league_open(programs: [la.win.Running]) -> bool {
     for name in CLIENT_PROGRAMS { if runs(programs, name) { return true } }
     runs(programs, MATCH_PROGRAM)
@@ -344,6 +352,14 @@ pub fn game_status() -> GameStatus needs { Pc, Http, std.sys.Fs } {
     let client_open = false
     for name in CLIENT_PROGRAMS { if runs(programs, name) { client_open = true } }
     GameStatus { client_open, in_match, riot_user, game_user }
+}
+
+/// The same for the game that is being started. VALORANT signs in through the Riot Client that
+/// started it, and an open League client says nothing about it.
+fn status_of(game: Game) -> GameStatus needs { Pc, Http, std.sys.Fs } {
+    let now = game_status()
+    if game != .Valorant { return now }
+    GameStatus { client_open: valorant_open(Pc.running()), in_match: false, riot_user: now.riot_user.clone(), game_user: now.riot_user.clone() }
 }
 
 pub fn in_match() -> bool needs { Pc } { runs(Pc.running(), MATCH_PROGRAM) }
