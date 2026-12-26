@@ -87,7 +87,9 @@
 
   function fill(row, account) {
     const [crest, name, rank] = row.children;
-    crest.src = data.crests[account.tier] ?? data.crests.unranked;
+    // VALORANT's ranks come without one.
+    crest.hidden = !account.tier;
+    if (account.tier) crest.src = data.crests[account.tier] ?? data.crests.unranked;
     name.textContent = account.name;
     rank.textContent = account.rank;
   }

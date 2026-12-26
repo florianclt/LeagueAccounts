@@ -294,6 +294,12 @@ fn settings_ranks(mut v: ui.View<Msg>, s: State) {
             line(mut v, "unit", s.say("settings.minutes"), 12.0, BODY, rgb(0x8C8778))
         })
     })
+    v.col("valorant", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }, |mut v| {
+        line(mut v, "name", s.say("settings.valorantKey"), 12.5, BODY, rgb(TAN))
+        let on = s.typing == .Some(.ValorantKey)
+        v.row("key", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(ui.Style { bg: .Some(rgb(0x050E16)), border_w: 1.0, border: .Some(rgb(if on { GOLD } else { UMBER })) }) }, |mut v| input(mut v, "text", s.draft.valorant_key, "", 12.0, .ValorantKey, !s.draft.valorant_key.is_empty()))
+        prose(mut v, "hint", s.say("settings.valorantKeyHint"), 11.5, rgb(0x7D786C))
+    })
 }
 
 fn settings_login(mut v: ui.View<Msg>, s: State) {

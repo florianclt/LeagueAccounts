@@ -109,7 +109,7 @@ fn RiotWindow.game_asked(w: RiotWindow) -> Result<Option<Game>, str> needs { Att
 }
 
 /// What the page shows, and whether its window was ever on screen.
-struct Page { list: Option<(Vec<Account>, str)> = .None, answer: str = "", seen: bool = false }
+struct Page { list: Option<(Vec<Account>, str, Game)> = .None, answer: str = "", seen: bool = false }
 
 /// How a turn of offering the accounts ended.
 @derive(Eq)
@@ -218,7 +218,7 @@ fn wait_for_pick(core: Mutex<Core>, system: Lang, mut w: RiotWindow, token: str,
             }
         }
         turn += 1
-        let list: (Vec<Account>, str) = core.with { mut c => (c.accounts.list.clone(), c.settings.ui_language.clone()) }
+        let list: (Vec<Account>, str, Game) = core.with { mut c => (c.accounts.list.clone(), c.settings.ui_language.clone(), game ?? .League) }
         // Riot's page can load again, and then knows nothing of the list.
         let known = w.run_script("typeof globalThis.__leagueAccountsQuick === \"object\"", .RendererInject)? is .Bool { value: true }
         if !known {
@@ -227,7 +227,7 @@ fn wait_for_pick(core: Mutex<Core>, system: Lang, mut w: RiotWindow, token: str,
         }
         if !known || page.list != .Some(list.clone()) {
             // Much of an account is never shown, as when its rank was read.
-            let answer = quick_answer(list.0, token, chosen_words(core, system))
+            let answer = quick_answer(list.0, token, chosen_words(core, system), list.2)
             if !known || page.answer != answer { let _ = w.run_script("globalThis.__leagueAccountsQuick.show($answer)", .RendererInject)? }
             page.list = .Some(list)
             page.answer = answer
@@ -240,10 +240,13 @@ fn wait_for_pick(core: Mutex<Core>, system: Lang, mut w: RiotWindow, token: str,
 
 fn quick_script() -> str needs { Assets } { asset_text("quick_login.js").replace("@@WHEEL@@", asset_text("wheel.js").replace("export ", "")) }
 
-/// What the page shows: the accounts, its texts, and the crests of their ranks.
-fn quick_answer(accounts: [Account], token: str, words: Words) -> str needs { Assets } {
-    let tiers: Vec<str> = ["unranked"]
-    for a in accounts { let tier = std.text.ascii_lower_str(a.tier); if !tiers.contains(tier) { tiers.push(tier) } }
+/// What the page shows: the accounts, its texts, and the crests of their ranks in League.
+fn quick_answer(accounts: [Account], token: str, words: Words, game: Game) -> str needs { Assets } {
+    let tiers: Vec<str> = []
+    if game != .Valorant {
+        tiers.push("unranked")
+        for a in accounts { let tier = std.text.ascii_lower_str(a.tier); if !tiers.contains(tier) { tiers.push(tier) } }
+    }
     let crests = ""
     for tier in tiers {
         let .Some(picture) = (try Assets.read("crests/$tier.png")).ok() else { continue }
@@ -251,7 +254,7 @@ fn quick_answer(accounts: [Account], token: str, words: Words) -> str needs { As
         crests.push("${std.json.encode(tier)}:\"data:image/png;base64,${std.enc.base64_str(picture, .Standard)}\"")
     }
     let labels = "{\"title\":${std.json.encode(words.say("quick.title"))},\"other\":${std.json.encode(words.say("quick.other"))}}"
-    "{\"accounts\":[${account_rows(accounts, token, "", words)}],\"labels\":$labels,\"crests\":{$crests}}"
+    "{\"accounts\":[${account_rows(accounts, token, "", words, game)}],\"labels\":$labels,\"crests\":{$crests}}"
 }
 
 /// Signs in to the account picked, in the window it was picked in. True when the list is there

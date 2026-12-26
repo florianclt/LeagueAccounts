@@ -140,21 +140,25 @@ pub fn reply_text(origin: str, status: u64, body: str) -> str {
 
 /// The accounts to offer, best rank first, and the plugin's texts.
 fn accounts_answer(accounts: [Account], token: str, current: str, words: Words) -> str {
-    "{\"accounts\":[${account_rows(accounts, token, current, words)}],\"labels\":${plugin_labels(words)}}"
+    "{\"accounts\":[${account_rows(accounts, token, current, words, .League)}],\"labels\":${plugin_labels(words)}}"
 }
 
-/// One JSON object an account, best rank first, without the one signed in as `current`.
-fn account_rows(accounts: [Account], token: str, current: str, words: Words) -> str {
+/// One JSON object an account, best rank first, without the one signed in as `current`. For
+/// VALORANT the ranks are its own, and have no crest.
+fn account_rows(accounts: [Account], token: str, current: str, words: Words, game: Game) -> str {
     let list: Vec<Account> = []
     for a in accounts { list.push(a.clone()) }
     sort_accounts(mut list)
+    if game == .Valorant { sort_valorant(mut list) }
     let out = ""
     for a in list {
         if same_name(a.account_id, current.trim()) { continue }
         if !out.is_empty() { out.push(",") }
-        let tier = words.tier(a.tier)
-        let division = if is_apex(tier_index(a.tier)) { "" } else { a.division.clone() }
-        out.push("{\"id\":${std.json.encode(account_ref(token, a.key()))},\"name\":${std.json.encode(la.view.label(a))},\"rank\":${std.json.encode("$tier $division".trim().clone())},\"tier\":${std.json.encode(std.text.ascii_lower_str(a.tier))}}")
+        let (rank, crest) = if game == .Valorant { (if a.valorant is .Some(r) { r.label(words) } else { "" }, "") } else {
+            let division = if is_apex(tier_index(a.tier)) { "" } else { a.division.clone() }
+            ("${words.tier(a.tier)} $division".trim().clone(), std.text.ascii_lower_str(a.tier))
+        }
+        out.push("{\"id\":${std.json.encode(account_ref(token, a.key()))},\"name\":${std.json.encode(la.view.label(a))},\"rank\":${std.json.encode(rank)},\"tier\":${std.json.encode(crest)}}")
     }
     out
 }

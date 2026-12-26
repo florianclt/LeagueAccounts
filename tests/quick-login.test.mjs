@@ -52,6 +52,17 @@ test("accounts on the sign-in screen", { timeout: 60000 }, async (t) => {
       assert.deepEqual(errors, []);
     });
 
+    await t.test("VALORANT's ranks have no crest", async () => {
+      const { page, errors } = await open(2);
+      const data = list(2);
+      for (const account of data.accounts) account.tier = "";
+      await page.evaluate((next) => __leagueAccountsQuick.show(next), data);
+      assert.equal(await visible(page, ".la-crest"), false);
+      await page.evaluate((next) => __leagueAccountsQuick.show(next), list(2));
+      assert.equal(await visible(page, ".la-crest"), true);
+      assert.deepEqual(errors, []);
+    });
+
     await t.test("another account can be typed in, and Riot can draw its form again", async () => {
       const { page, errors, picked } = await open(3);
       await page.click(".la-other");

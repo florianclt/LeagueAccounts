@@ -113,7 +113,7 @@ pub fn Desk.do_work(mut d: Desk, mut s: la.view.State, move work: la.view.Work) 
         } })
         .Delete { key } => la.Hub.ask(.Delete { key })
         .LoadSettings => la.Hub.ask(.ReadSettings { open: true })
-        .SaveSettings => la.Hub.ask(.SaveSettings { settings: s.draft.settings.clone(), startup: s.draft.startup, lang: s.draft.language })
+        .SaveSettings => la.Hub.ask(.SaveSettings { settings: s.draft.settings.clone(), startup: s.draft.startup, lang: s.draft.language, valorant_key: if s.draft.valorant_key != s.draft.saved_key { .Some(s.draft.valorant_key.clone()) } else { .None } })
         .SaveLanguage { lang } => la.Hub.ask(.SaveLanguage { lang })
         .Import => {
             let picked = (try ui.desktop.open_files(ui.desktop.OpenFileOptions { title: .Some(s.say("import.dialog")), allowed_extensions: ["json"] })).ok()
@@ -205,12 +205,12 @@ pub fn Desk.hear(mut d: Desk, mut s: la.view.State, news: la.News) needs { la.As
             if s.draft.busy { s.draft.busy = false; s.draft.error = text } else { s.form.busy = false; s.form.error = text }
         }
         .PasswordCopied => s.toast(.Success, s.say("toast.passCopied"), s.words.say_with("toast.passCopiedText", [la.slot("seconds", "${la.PASSWORD_LASTS_MS / 1000}")]))
-        .Settings { settings, startup, riot_found, open } => {
+        .Settings { settings, startup, riot_found, open, valorant_key } => {
             s.settings = settings.clone()
             s.startup = startup
             s.riot_found = riot_found
             if open && s.dialogs.is_empty() && s.login.is_none() {
-                s.draft = la.view.Draft { settings: settings.clone(), startup, language: s.words.lang, minutes: "${settings.interval_minutes}" }
+                s.draft = la.view.Draft { settings: settings.clone(), startup, language: s.words.lang, minutes: "${settings.interval_minutes}", valorant_key: valorant_key.clone(), saved_key: valorant_key.clone() }
                 s.dialogs.push(.Settings)
             }
         }

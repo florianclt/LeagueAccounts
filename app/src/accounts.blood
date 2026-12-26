@@ -250,6 +250,7 @@ priv fn remove_password(name: str) -> PasswordSnapshot needs { Vault, Log } fail
 /// A renamed account no longer matches the Riot ID its ranks were fetched for.
 priv fn reset_rank(mut account: Account) {
     account.riot_id_not_found = false
+    account.valorant = .None
     RankInfo.unranked().apply_to(mut account)
 }
 

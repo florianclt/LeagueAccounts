@@ -22,6 +22,7 @@ pub enum Event {
     RankClientFailed
     RankFetchFailed
     TftFetchFailed
+    ValorantFetchFailed
     SettingsSaveFailed
     AutoRefreshStarted
     RankRefreshStarted
@@ -79,6 +80,7 @@ priv fn Event.code(e: Event) -> str {
         .RankClientFailed => "rank_client_failed"
         .RankFetchFailed => "rank_fetch_failed"
         .TftFetchFailed => "tft_fetch_failed"
+        .ValorantFetchFailed => "valorant_fetch_failed"
         .SettingsSaveFailed => "settings_save_failed"
         .AutoRefreshStarted => "auto_refresh_started"
         .RankRefreshStarted => "rank_refresh_started"

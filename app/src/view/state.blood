@@ -67,7 +67,7 @@ pub fn Dialog.cautious(d: Dialog) -> bool { d is .Delete { .. } | .Banned { .. }
 
 /// The text boxes of the dialogs.
 @derive(Copy, Eq)
-pub enum Field { Search, AccountId, Name, Password, Description, Many, Minutes }
+pub enum Field { Search, AccountId, Name, Password, Description, Many, Minutes, ValorantKey }
 
 @derive(Copy, Eq)
 pub enum Flag { SkipProfile, Reveal, AutoRefresh, Minimized, Startup, HideAfterLogin, SwitchOnQuit, ClientButton, QuickLogin, LaunchGame, AutoUpdate }
@@ -95,6 +95,9 @@ pub struct Draft {
     pub startup: bool = false
     pub language: la.Lang = .En
     pub minutes: str = "30"
+    /// HenrikDev's, as typed and as it was saved.
+    pub valorant_key: str = ""
+    pub saved_key: str = ""
     pub error: str = ""
     pub busy: bool = false
     pub note: Option<(ToastKind, str)> = .None
@@ -550,6 +553,7 @@ fn State.write(mut s: State, field: Field, text: str) {
             for c in text.chars() { if c >= '0' && c <= '9' && digits.len() < 4 { digits.push_char(c) } }
             s.draft.minutes = digits
         }
+        .ValorantKey => { s.draft.valorant_key = la.clean_key(text) }
     }
 }
 

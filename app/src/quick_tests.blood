@@ -244,7 +244,7 @@ test "the window hears only of a quick login that failed, with its account" {
 
 test "the page is told names and ranks, and no login or password" {
     provide { std.sys.SystemFs } { provide { Assets.Folder("la/assets") } {
-        let text = quick_answer([quick_account("Player", "One#EUW", "dummy-password")], "secret", Words.read(.En, asset_text("lang/en.json"), "{}"))
+        let text = quick_answer([quick_account("Player", "One#EUW", "dummy-password")], "secret", Words.read(.En, asset_text("lang/en.json"), "{}"), .League)
         let answer = json_read(text)
         assert json_text(json_items(answer, ["accounts"])[0], ["name"]) == "One#EUW"
         assert json_text(answer, ["crests", "gold"]).starts_with("data:image/png;base64,iVBOR")
