@@ -2,7 +2,7 @@
 
 ## Building from source
 
-The app is written in [Blood](https://github.com/anomalyco/blood), a language that is still in development, and follows its latest version. A new release of it can break the build: `app/src/` or the patches in `app/patches/` then need an update. You also need the Visual Studio C++ Build Tools, Python 3 and Git.
+The app is written in [Blood](https://github.com/anomalyco/blood), a language that is still in development, and is built with the version named in `scripts/install-blood.ps1`. A newer release of it can break the build: `app/src/` or the patches in `app/patches/` then need an update. You also need the Visual Studio C++ Build Tools, Python 3 and Git.
 
 ```powershell
 ./scripts/build.ps1         # builds LeagueAccounts.exe
@@ -31,7 +31,7 @@ Version 3 was written in Rust and TypeScript; its last commit is `f9a6178`.
 
 ## Screens without Windows
 
-`blood run la.tools.shot.main -- app/assets out main settings panel-list` draws screens with made-up accounts into `out/`, on Linux too. The scenes are listed in `app/src/tools/shot.blood`. The pictures in `docs/screenshots/` come from there, except the animation, which shows version 3.
+`blood run la.tools.shot.main -- app/assets out main settings login` draws screens with made-up accounts into `out/`, on Linux too. The scenes are listed in `app/src/tools/shot.blood`. The pictures in `docs/screenshots/` come from there, except the animation, which shows version 3.
 
 ## The button inside the client
 
